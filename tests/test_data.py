@@ -231,5 +231,46 @@ class JudgmentsTests(unittest.TestCase):
         )
 
 
+    def test_invalid_utf8_in_jsonl_names_file_and_line(self):
+        path = self.root / "corpus.jsonl"
+        path.write_bytes(
+            b'{"_id": "d1", "text": "ok"}\n'
+            b'{"_id": "d2", "text": "caf\xff"}\n'
+        )
+        with self.assertRaises(ValueError) as ctx:
+            read_rows(path)
+        message = str(ctx.exception)
+        self.assertIn(f"{path}:2", message)
+        self.assertIn("not valid UTF-8", message)
+
+    def test_invalid_utf8_in_qrels_names_file_and_line(self):
+        path = self.root / "train.tsv"
+        path.write_bytes(
+            b"query-id\tcorpus-id\tscore\n"
+            b"q1\td1\t1\n"
+            b"q1\td\xff\t1\n"
+        )
+        with self.assertRaises(ValueError) as ctx:
+            judgments(path, self.docs, self.queries)
+        message = str(ctx.exception)
+        self.assertIn(f"{path}:3", message)
+        self.assertIn("not valid UTF-8", message)
+
+    def test_valid_utf8_with_bom_loads_jsonl_and_qrels(self):
+        jsonl_path = self.root / "bom.jsonl"
+        jsonl_path.write_bytes(
+            b'\xef\xbb\xbf{"_id": "d1", "text": "caf\xc3\xa9"}\n'
+        )
+        rows = read_rows(jsonl_path)
+        self.assertEqual(rows["d1"]["text"], "caf\u00e9")
+
+        qrels_path = self.root / "bom.tsv"
+        qrels_path.write_bytes(
+            b"\xef\xbb\xbfquery-id\tcorpus-id\tscore\n"
+            b"q1\td1\t2\n"
+        )
+        self.assertEqual(judgments(qrels_path, self.docs, self.queries), {"q1": {"d1": 2}})
+
+
 if __name__ == "__main__":
     unittest.main()
