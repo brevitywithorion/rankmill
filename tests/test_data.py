@@ -222,6 +222,30 @@ class JudgmentsTests(unittest.TestCase):
                 self.assertIn(f"{path}:3 {column}", str(caught.exception))
                 self.assertIn("leading or trailing whitespace", str(caught.exception))
 
+    def test_unknown_query_id_reports_file_line_and_id(self):
+        path = self._write_qrels(["query-id\tcorpus-id\tscore", "", "q999\td1\t1"])
+        with self.assertRaises(ValueError) as ctx:
+            judgments(path, self.docs, self.queries)
+        message = str(ctx.exception)
+        self.assertIn(f"{path}:3", message)
+        self.assertIn("unknown query ID 'q999'", message)
+
+    def test_unknown_document_id_reports_file_line_and_id(self):
+        path = self._write_qrels(["query-id\tcorpus-id\tscore", "", "q1\td999\t1"])
+        with self.assertRaises(ValueError) as ctx:
+            judgments(path, self.docs, self.queries)
+        message = str(ctx.exception)
+        self.assertIn(f"{path}:3", message)
+        self.assertIn("unknown document ID 'd999'", message)
+
+    def test_negative_score_reports_file_line_and_value(self):
+        path = self._write_qrels(["query-id\tcorpus-id\tscore", "", "q1\td1\t-1"])
+        with self.assertRaises(ValueError) as ctx:
+            judgments(path, self.docs, self.queries)
+        message = str(ctx.exception)
+        self.assertIn(f"{path}:3", message)
+        self.assertIn("score must be nonnegative, got -1", message)
+
     def test_valid_qrels_still_loads(self):
         path = self._write_qrels(
             ["query-id\tcorpus-id\tscore", "q1\td1\t2", "q1\td2\t0"]

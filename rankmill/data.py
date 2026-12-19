@@ -118,10 +118,13 @@ def judgments(path, docs, queries):
                     f"{path}:{line} score must be a whole number, "
                     f"got {row['score']!r}"
                 ) from None
-            if q not in queries or d not in docs or grade < 0:
+            if q not in queries:
+                raise ValueError(f"{path}:{line} unknown query ID {q!r}")
+            if d not in docs:
+                raise ValueError(f"{path}:{line} unknown document ID {d!r}")
+            if grade < 0:
                 raise ValueError(
-                    f"{path}:{line} invalid judgment {q}, {d} "
-                    "(unknown query or document, or a negative grade)"
+                    f"{path}:{line} score must be nonnegative, got {grade}"
                 )
             previous = seen.setdefault((q, d), grade)
             if previous != grade:

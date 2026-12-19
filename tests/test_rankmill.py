@@ -167,6 +167,35 @@ class ExperimentTests(unittest.TestCase):
         compare(self.root, self.run)
         self.assertIn("&lt;script&gt;blue", (self.run / "report.html").read_text())
 
+    def test_tune_rejects_unknown_qrels_ids(self):
+        train = self.root / "qrels/train.tsv"
+        for kind, row, expected in [
+            ("query", "q999\t0\t1\n", "unknown query ID 'q999'"),
+            ("document", "0\td999\t1\n", "unknown document ID 'd999'"),
+        ]:
+            with self.subTest(kind=kind):
+                train.write_text(self.header + row, encoding="utf-8")
+                with self.assertRaises(ValueError) as ctx:
+                    tune(self.root, self.root / f"run_{kind}", 1, 42)
+                message = str(ctx.exception)
+                self.assertIn(f"{train}:2", message)
+                self.assertIn(expected, message)
+
+    def test_compare_rejects_unknown_test_qrels_ids(self):
+        tune(self.root, self.run, 1, 42)
+        test = self.root / "qrels/test.tsv"
+        for kind, row, expected in [
+            ("query", "q999\t1\t1\n", "unknown query ID 'q999'"),
+            ("document", "1\td999\t1\n", "unknown document ID 'd999'"),
+        ]:
+            with self.subTest(kind=kind):
+                test.write_text(self.header + row, encoding="utf-8")
+                with self.assertRaises(ValueError) as ctx:
+                    compare(self.root, self.run)
+                message = str(ctx.exception)
+                self.assertIn(f"{test}:2", message)
+                self.assertIn(expected, message)
+
     def test_search_limit_option(self):
         import subprocess
         import sys
