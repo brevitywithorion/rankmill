@@ -19,11 +19,11 @@ class Recipe:
 
     def __post_init__(self):
         rules = {
-            "k1": (lambda v: v > 0, "must be positive"),
+            "k1": (lambda v: 0 < v <= 1e6, "must be positive and at most 1e6"),
             "b": (lambda v: 0 <= v <= 1, "must be between 0 and 1"),
-            "title": (lambda v: v >= 0, "must be nonnegative"),
-            "rarity": (lambda v: v >= 0, "must be nonnegative"),
-            "coverage": (lambda v: v >= 0, "must be nonnegative"),
+            "title": (lambda v: 0 <= v <= 1e6, "must be between 0 and 1e6"),
+            "rarity": (lambda v: 0 <= v <= 100, "must be between 0 and 100"),
+            "coverage": (lambda v: 0 <= v <= 100, "must be between 0 and 100"),
         }
         for name, (in_range, message) in rules.items():
             value = getattr(self, name)

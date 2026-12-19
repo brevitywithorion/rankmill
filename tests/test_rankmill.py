@@ -51,6 +51,28 @@ class RankingTests(unittest.TestCase):
         self.assertEqual((recipe.b, recipe.title, recipe.coverage), (0, 0, 2))
         self.assertEqual(Recipe(b=1).b, 1)
 
+    def test_recipe_rejects_overflow_prone_values(self):
+        overflowing = [
+            ({"title": 1e308}, "title"),
+            ({"rarity": 1e308}, "rarity"),
+            ({"rarity": 1000}, "rarity"),
+            ({"k1": 1e308}, "k1"),
+            ({"coverage": 1e308}, "coverage"),
+        ]
+        for kwargs, field in overflowing:
+            with self.subTest(**kwargs):
+                with self.assertRaisesRegex(ValueError, f"recipe {field} "):
+                    Recipe(**kwargs)
+
+    def test_recipe_upper_bounds_score_without_overflow_or_warnings(self):
+        docs = {f"d{i}": {"text": "dog"} for i in range(20)}
+        docs["a"] = {"title": "cat cat", "text": "cat"}
+        index = Index(docs)
+        with warnings.catch_warnings():
+            warnings.simplefilter("error")
+            recipe = Recipe(k1=1e6, b=1.0, title=1e6, rarity=100, coverage=100)
+            self.assertEqual(index.search("cat", recipe), ["a"])
+
     def test_ties_keep_insertion_order_at_the_cutoff(self):
         from rankmill.formulas import BASE, compile_score
 
