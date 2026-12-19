@@ -76,3 +76,55 @@ class DownloadTests(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, "already exists"):
                 download(self.target)
         opener.assert_not_called()
+
+    def test_existing_plain_file_fails_without_clobbering(self):
+        self.target.write_text("keep me", encoding="utf-8")
+        opener = mock.Mock()
+        with mock.patch.multiple("rankmill.data", urlopen=opener, SHA256="0" * 64):
+            with self.assertRaises(ValueError) as caught:
+                download(self.target)
+        message = str(caught.exception)
+        self.assertIn(str(self.target), message)
+        self.assertIn("not a directory", message)
+        self.assertEqual(self.target.read_text(encoding="utf-8"), "keep me")
+        opener.assert_not_called()
+
+    def test_existing_empty_folder_reports_missing_files(self):
+        self.target.mkdir()
+        opener = mock.Mock()
+        with mock.patch.multiple("rankmill.data", urlopen=opener, SHA256="0" * 64):
+            with self.assertRaises(ValueError) as caught:
+                download(self.target)
+        message = str(caught.exception)
+        self.assertIn(str(self.target), message)
+        for name in FILES:
+            self.assertIn(name, message)
+        opener.assert_not_called()
+
+    def test_existing_incomplete_folder_reports_missing_files(self):
+        self.target.mkdir()
+        (self.target / "corpus.jsonl").write_text("{}", encoding="utf-8")
+        opener = mock.Mock()
+        with mock.patch.multiple("rankmill.data", urlopen=opener, SHA256="0" * 64):
+            with self.assertRaises(ValueError) as caught:
+                download(self.target)
+        message = str(caught.exception)
+        self.assertIn(str(self.target), message)
+        self.assertNotIn("corpus.jsonl", message)
+        for name in FILES[1:]:
+            self.assertIn(name, message)
+        opener.assert_not_called()
+
+    def test_complete_existing_dataset_skips_download(self):
+        for name in FILES:
+            path = self.target / name
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_text(f"existing {name}", encoding="utf-8")
+        opener = mock.Mock()
+        with mock.patch.multiple("rankmill.data", urlopen=opener, SHA256="0" * 64):
+            download(self.target)
+        opener.assert_not_called()
+        for name in FILES:
+            self.assertEqual(
+                (self.target / name).read_text(encoding="utf-8"), f"existing {name}"
+            )

@@ -15,8 +15,16 @@ FILES = ("corpus.jsonl", "queries.jsonl", "qrels/train.tsv", "qrels/test.tsv")
 
 
 def download(folder: Path):
-    if folder.exists():
-        raise ValueError(f"{folder} already exists")
+    if folder.exists() or folder.is_symlink():
+        if not folder.is_dir():
+            raise ValueError(f"{folder} already exists and is not a directory")
+        missing = [name for name in FILES if not (folder / name).is_file()]
+        if not missing:
+            return
+        missing_list = ", ".join(missing)
+        raise ValueError(
+            f"{folder} already exists but is missing dataset file(s): {missing_list}"
+        )
     folder.parent.mkdir(parents=True, exist_ok=True)
     with TemporaryDirectory(dir=folder.parent) as tmp:
         archive = Path(tmp) / "scifact.zip"
