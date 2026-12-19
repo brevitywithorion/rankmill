@@ -8,7 +8,7 @@ import warnings
 from pathlib import Path
 
 from rankmill import Index, Recipe
-from rankmill.experiment import compare, metrics, tune
+from rankmill.experiment import compare, metrics, output_lock, tune
 
 
 class RankingTests(unittest.TestCase):
@@ -156,6 +156,17 @@ class ExperimentTests(unittest.TestCase):
         self.assertEqual(results(self.run), results(self.root / "reference"))
         with self.assertRaises(ValueError):
             tune(self.root, self.run, 8, 9)
+
+    def test_tune_rejects_concurrent_run_in_same_output_dir(self):
+        tune(self.root, self.run, 2, 42)
+        saved = (self.run / "run.json").read_bytes()
+        with output_lock(self.run):
+            with self.assertRaisesRegex(ValueError, "locked by another tune run"):
+                tune(self.root, self.run, 4, 42)
+        self.assertEqual((self.run / "run.json").read_bytes(), saved)
+        # Releasing the lock (or leaving an unlocked .tune.lock file) allows normal resume.
+        tune(self.root, self.run, 4, 42)
+        self.assertEqual(len(json.loads((self.run / "run.json").read_text())["trials"]), 4)
 
     def test_holdout_and_escaping(self):
         tune(self.root, self.run, 1, 42)

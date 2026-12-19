@@ -1,6 +1,8 @@
+from contextlib import contextmanager
 import hashlib
 import json
 import math
+import os
 from dataclasses import asdict
 from pathlib import Path
 from statistics import fmean
@@ -51,6 +53,48 @@ def save(path, data):
     temp.replace(path)
 
 
+@contextmanager
+def output_lock(out: Path):
+    """Hold an OS-managed exclusive lock on a tuning output directory.
+
+    The kernel releases the lock automatically when the process exits or
+    crashes, so a leftover lock file never blocks a later resume.
+    """
+    lock_path = out / ".tune.lock"
+    with lock_path.open("a+", encoding="utf-8") as handle:
+        try:
+            if os.name == "nt":
+                import msvcrt
+
+                handle.seek(0)
+                if not handle.read(1):
+                    handle.write(" ")
+                    handle.flush()
+                handle.seek(0)
+                msvcrt.locking(handle.fileno(), msvcrt.LK_NBLCK, 1)
+            else:
+                import fcntl
+
+                fcntl.flock(handle.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except OSError:
+            raise ValueError(
+                f"output directory {out} is locked by another tune run; "
+                "wait for it to finish or use another output directory"
+            ) from None
+        try:
+            yield
+        finally:
+            if os.name == "nt":
+                import msvcrt
+
+                handle.seek(0)
+                msvcrt.locking(handle.fileno(), msvcrt.LK_UNLCK, 1)
+            else:
+                import fcntl
+
+                fcntl.flock(handle.fileno(), fcntl.LOCK_UN)
+
+
 def engine_id():
     files = ("ranking.py", "strategy.py", "experiment.py")
     digest = hashlib.sha256()
@@ -68,44 +112,45 @@ def tune(folder, out, trials, seed):
     out.mkdir(exist_ok=True, parents=True)
     if (out / "night.sqlite").exists():
         raise ValueError("use a separate output directory for tune")
-    state = out / "run.json"
-    meta = {"dataset": fingerprint(folder), "seed": seed, "engine": engine_id()}
-    run = json.loads(state.read_text()) if state.exists() else {**meta, "trials": []}
-    if any(run[k] != v for k, v in meta.items()):
-        raise ValueError(
-            "dataset, seed or engine changed, use another output directory"
-        )
-    history = {Recipe(**row["recipe"]): row["ndcg"] for row in run["trials"]}
-    docs = read_rows(folder / "corpus.jsonl")
-    queries = read_rows(folder / "queries.jsonl")
-    labels = judgments(folder / "qrels/train.tsv", docs, queries)
-    print(f"{len(docs)} documents | {len(labels)} training queries", flush=True)
-    index = Index(docs)
-    features = {q: index.prepare(queries[q]["text"]) for q in labels}
-    for number in range(len(history) + 1, trials + 1):
-        recipe = propose(history.copy(), seed)
-        start = monotonic()
-        scores = evaluate(index, features, labels, recipe)
-        ndcg, recall = map(fmean, zip(*scores.values()))
-        improved = ndcg > max(history.values(), default=-1)
-        history[recipe] = ndcg
-        row = dict(
-            trial=number,
-            recipe=asdict(recipe),
-            ndcg=ndcg,
-            recall=recall,
-            seconds=round(monotonic() - start, 3),
-            kept=improved,
-        )
-        run["trials"].append(row)
-        run["best"] = asdict(max(history, key=history.get))
-        save(state, run)
-        print(
-            f"{number:3d}  nDCG@10 {ndcg:.5f}  recall@10 {recall:.5f}  {'keep' if improved else 'skip'}  {recipe}",
-            flush=True,
-        )
-    save(out / "recipe.json", run["best"])
-    print("Best:", run["best"])
+    with output_lock(out):
+        state = out / "run.json"
+        meta = {"dataset": fingerprint(folder), "seed": seed, "engine": engine_id()}
+        run = json.loads(state.read_text()) if state.exists() else {**meta, "trials": []}
+        if any(run[k] != v for k, v in meta.items()):
+            raise ValueError(
+                "dataset, seed or engine changed, use another output directory"
+            )
+        history = {Recipe(**row["recipe"]): row["ndcg"] for row in run["trials"]}
+        docs = read_rows(folder / "corpus.jsonl")
+        queries = read_rows(folder / "queries.jsonl")
+        labels = judgments(folder / "qrels/train.tsv", docs, queries)
+        print(f"{len(docs)} documents | {len(labels)} training queries", flush=True)
+        index = Index(docs)
+        features = {q: index.prepare(queries[q]["text"]) for q in labels}
+        for number in range(len(history) + 1, trials + 1):
+            recipe = propose(history.copy(), seed)
+            start = monotonic()
+            scores = evaluate(index, features, labels, recipe)
+            ndcg, recall = map(fmean, zip(*scores.values()))
+            improved = ndcg > max(history.values(), default=-1)
+            history[recipe] = ndcg
+            row = dict(
+                trial=number,
+                recipe=asdict(recipe),
+                ndcg=ndcg,
+                recall=recall,
+                seconds=round(monotonic() - start, 3),
+                kept=improved,
+            )
+            run["trials"].append(row)
+            run["best"] = asdict(max(history, key=history.get))
+            save(state, run)
+            print(
+                f"{number:3d}  nDCG@10 {ndcg:.5f}  recall@10 {recall:.5f}  {'keep' if improved else 'skip'}  {recipe}",
+                flush=True,
+            )
+        save(out / "recipe.json", run["best"])
+        print("Best:", run["best"])
 
 
 def load_run(folder, out):

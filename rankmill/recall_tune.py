@@ -8,7 +8,7 @@ from statistics import fmean
 from time import monotonic
 
 from .data import fingerprint, judgments, read_rows
-from .experiment import compare_run, engine_id, evaluate, save
+from .experiment import compare_run, engine_id, evaluate, output_lock, save
 from .ranking import Index, Recipe
 from .strategy import propose
 
@@ -36,37 +36,38 @@ def tune_recall(folder, out, trials, seed):
     state = out / "run.json"
     if (out / "night.sqlite").exists():
         raise ValueError("use a separate output directory for tune")
-    run = load_checkpoint(folder, state) if state.exists() else {**metadata(folder, seed), "trials": []}
-    if run["seed"] != seed:
-        raise ValueError("seed changed; use another output directory")
     out.mkdir(parents=True, exist_ok=True)
-    rows = run["trials"]
-    floor = rows[0]["recall"] if rows else None
-    history = {Recipe(**row["recipe"]): row["ndcg"] if row["recall"] >= floor else float("-inf")
-               for row in rows}
-    docs = read_rows(folder / "corpus.jsonl")
-    queries = read_rows(folder / "queries.jsonl")
-    labels = judgments(folder / "qrels/train.tsv", docs, queries)
-    print(f"{len(docs)} documents | {len(labels)} training queries", flush=True)
-    index = Index(docs)
-    features = {q: index.prepare(queries[q]["text"]) for q in labels}
-    for number in range(len(rows) + 1, trials + 1):
-        recipe = propose(history.copy(), seed)
-        started = monotonic()
-        ndcg, recall = map(fmean, zip(*evaluate(index, features, labels, recipe).values()))
-        if floor is None:
-            floor = recall
-            run["baseline_recall"] = recall
-        admitted = recall >= floor
-        kept = admitted and ndcg > max(history.values(), default=-1)
-        history[recipe] = ndcg if admitted else float("-inf")
-        rows.append(dict(trial=number, recipe=asdict(recipe), ndcg=ndcg, recall=recall,
-                         seconds=round(monotonic()-started, 3), kept=kept))
-        run["best"] = asdict(max(history, key=history.get))
-        save(state, run)
-        print(f"{number:3d}  nDCG@10 {ndcg:.5f}  recall@10 {recall:.5f}  "
-              f"{'keep' if kept else 'skip'}  {recipe}", flush=True)
-    save(out / "recipe.json", run["best"])
+    with output_lock(out):
+        run = load_checkpoint(folder, state) if state.exists() else {**metadata(folder, seed), "trials": []}
+        if run["seed"] != seed:
+            raise ValueError("seed changed; use another output directory")
+        rows = run["trials"]
+        floor = rows[0]["recall"] if rows else None
+        history = {Recipe(**row["recipe"]): row["ndcg"] if row["recall"] >= floor else float("-inf")
+                   for row in rows}
+        docs = read_rows(folder / "corpus.jsonl")
+        queries = read_rows(folder / "queries.jsonl")
+        labels = judgments(folder / "qrels/train.tsv", docs, queries)
+        print(f"{len(docs)} documents | {len(labels)} training queries", flush=True)
+        index = Index(docs)
+        features = {q: index.prepare(queries[q]["text"]) for q in labels}
+        for number in range(len(rows) + 1, trials + 1):
+            recipe = propose(history.copy(), seed)
+            started = monotonic()
+            ndcg, recall = map(fmean, zip(*evaluate(index, features, labels, recipe).values()))
+            if floor is None:
+                floor = recall
+                run["baseline_recall"] = recall
+            admitted = recall >= floor
+            kept = admitted and ndcg > max(history.values(), default=-1)
+            history[recipe] = ndcg if admitted else float("-inf")
+            rows.append(dict(trial=number, recipe=asdict(recipe), ndcg=ndcg, recall=recall,
+                             seconds=round(monotonic()-started, 3), kept=kept))
+            run["best"] = asdict(max(history, key=history.get))
+            save(state, run)
+            print(f"{number:3d}  nDCG@10 {ndcg:.5f}  recall@10 {recall:.5f}  "
+                  f"{'keep' if kept else 'skip'}  {recipe}", flush=True)
+        save(out / "recipe.json", run["best"])
 
 
 def compare_recall_if_used(folder, out, *, redact_queries=False):
