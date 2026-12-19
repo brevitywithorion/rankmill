@@ -76,6 +76,11 @@ def tune(folder, out, trials, seed):
             "dataset, seed or engine changed, use another output directory"
         )
     history = {Recipe(**row["recipe"]): row["ndcg"] for row in run["trials"]}
+    if len(history) >= trials:
+        raise ValueError(
+            f"{out} already has {len(history)} trials (cap {trials}); "
+            f"raise --trials above {len(history)} or use another output directory"
+        )
     docs = read_rows(folder / "corpus.jsonl")
     queries = read_rows(folder / "queries.jsonl")
     labels = judgments(folder / "qrels/train.tsv", docs, queries)

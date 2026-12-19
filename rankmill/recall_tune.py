@@ -41,6 +41,11 @@ def tune_recall(folder, out, trials, seed):
         raise ValueError("seed changed; use another output directory")
     out.mkdir(parents=True, exist_ok=True)
     rows = run["trials"]
+    if len(rows) >= trials:
+        raise ValueError(
+            f"{out} already has {len(rows)} trials (cap {trials}); "
+            f"raise --trials above {len(rows)} or use another output directory"
+        )
     floor = rows[0]["recall"] if rows else None
     history = {Recipe(**row["recipe"]): row["ndcg"] if row["recall"] >= floor else float("-inf")
                for row in rows}

@@ -157,6 +157,22 @@ class ExperimentTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             tune(self.root, self.run, 8, 9)
 
+    def test_resume_rejects_trial_cap_at_or_below_existing_count(self):
+        tune(self.root, self.run, 4, 42)
+        saved_run = (self.run / "run.json").read_bytes()
+        saved_recipe = (self.run / "recipe.json").read_bytes()
+        for cap in (4, 2):
+            with self.subTest(cap=cap):
+                with self.assertRaisesRegex(
+                    ValueError,
+                    rf"already has 4 trials \(cap {cap}\); raise --trials above 4",
+                ):
+                    tune(self.root, self.run, cap, 42)
+                self.assertEqual((self.run / "run.json").read_bytes(), saved_run)
+                self.assertEqual((self.run / "recipe.json").read_bytes(), saved_recipe)
+        tune(self.root, self.run, 6, 42)
+        self.assertEqual(len(json.loads((self.run / "run.json").read_text())["trials"]), 6)
+
     def test_holdout_and_escaping(self):
         tune(self.root, self.run, 1, 42)
         test = self.root / "qrels/test.tsv"
